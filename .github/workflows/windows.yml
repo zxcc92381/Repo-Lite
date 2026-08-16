@@ -1,0 +1,107 @@
+name: Cl
+
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Download ngrok
+      run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+
+    - name: Extract ngrok
+      run: Expand-Archive ngrok.zip -DestinationPath .
+
+    - name: Authenticate ngrok
+      run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
+      env:
+        NGROK_AUTH_TOKEN: 3Hzr5nqxUVg4v1pkpH0Pda3k1lf_4Y2nAyeGr51XwF1GpXqUX
+
+    - name: Enable Remote Desktop
+      run: |
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+        Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "Lite@Base!0549749657987465" -Force)
+
+    - name: Set Wallpaper
+      run: |
+        $WallpaperUrl = "http://litebase.ir/background.png"
+        $WallpaperPath = "C:\wallpaper.jpg"
+        Invoke-WebRequest -Uri $WallpaperUrl -OutFile $WallpaperPath
+
+        reg add "HKU\.DEFAULT\Control Panel\Desktop" /v Wallpaper /t REG_SZ /d $WallpaperPath /f
+        reg add "HKU\.DEFAULT\Control Panel\Desktop" /v WallpaperStyle /t REG_SZ /d "2" /f
+        reg add "HKU\.DEFAULT\Control Panel\Desktop" /v TileWallpaper /t REG_SZ /d "0" /f
+
+        Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name Wallpaper -Value $WallpaperPath
+        Set-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallpaperStyle -Value "2"
+
+        $code = 'using System; using System.Runtime.InteropServices; public class WinAPI { [DllImport("user32.dll")] public static extern int SystemParametersInfo(int a, int b, string c, int d); }'
+        Add-Type -TypeDefinition $code
+        [WinAPI]::SystemParametersInfo(0x0014, 0, $WallpaperPath, 0x03)
+
+    - name: Brand Windows System (LiteBase)
+      run: |
+        $NoticePath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+        Set-ItemProperty -Path $NoticePath -Name "LegalNoticeCaption" -Value "LiteBase Cloud Workstation"
+        Set-ItemProperty -Path $NoticePath -Name "LegalNoticeText" -Value "Welcome to LiteBase Remote Infrastructure.`nFor support and billing visit: https://litebase.ir"
+
+        $OemPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation"
+        if (!(Test-Path $OemPath)) { New-Item -Path $OemPath -Force }
+        Set-ItemProperty -Path $OemPath -Name "Manufacturer" -Value "LiteBase Cloud"
+        Set-ItemProperty -Path $OemPath -Name "Model" -Value "LiteBase High-Performance Instance"
+        Set-ItemProperty -Path $OemPath -Name "SupportURL" -Value "https://litebase.ir"
+        $PublicDesktop = "C:\Users\Public\Desktop"
+        $WelcomeLines = @(
+            "========================================",
+            "Welcome to LiteBase Cloud Server",
+            "========================================",
+            "Your session is active.",
+            "Website: https://litebase.ir",
+            "Status: Online",
+            "========================================"
+        )
+        $WelcomeLines | Out-File -FilePath "$PublicDesktop\LiteBase-Info.txt" -Encoding utf8
+
+    - name: Create LiteBase Users
+      id: create_users
+      run: |
+        $UserList = @()
+        for ($i = 0; $i -lt 5; $i++) {
+          $rand = Get-Random -Minimum 10000 -Maximum 99999
+          $username = "litebase$rand"
+          $password = "Lite@Base!123"
+          New-LocalUser -Name $username -Password (ConvertTo-SecureString -AsPlainText $password -Force) -FullName "LiteBase User $i" -Description "Auto User $i"
+          Add-LocalGroupMember -Group "Administrators" -Member $username
+          $UserList += $username
+        }
+        $joinedUsers = $UserList -join ","
+        echo "USERS=$joinedUsers" >> $env:GITHUB_ENV
+
+    - name: Start ngrok tunnel in background
+      run: |
+        Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
+        Start-Sleep -Seconds 5
+
+    - name: Send RDP info to server
+      run: |
+        $rdpAddress = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels | Where-Object { $_.proto -eq "tcp" } | Select-Object -ExpandProperty public_url
+        $usernames = "${Env:USERS}" -split ","
+        $password = "Lite@Base!123"
+        $Sys = "windows"
+
+        $body = @{
+          usernames = $usernames
+          password = $password
+          rdp = $rdpAddress
+          system = $Sys
+        } | ConvertTo-Json -Depth 10
+        
+        Invoke-RestMethod -Uri "https://service.litebase.ir/save_rdp.php" -Method POST -Body $body -ContentType "application/json"
+
+    - name: Keep session alive
+      run: |
+        Start-Sleep -Seconds 10800
+        Stop-Computer -Force
