@@ -7,149 +7,170 @@ jobs:
     runs-on: windows-latest
 
     steps:
-    - name: Download ngrok
-      run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+      - name: Download ngrok
+        run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
 
-    - name: Extract ngrok
-      run: Expand-Archive ngrok.zip -DestinationPath .
+      - name: Extract ngrok
+        run: Expand-Archive ngrok.zip -DestinationPath .
 
-    - name: Authenticate ngrok
-      run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
-      env:
-        NGROK_AUTH_TOKEN: 2domMyUkChGDUi8XXsckGd8N4Ay_3rA6NmKnNNJGWxX7qqcN1
+      - name: Authenticate ngrok
+        run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
+        env:
+          NGROK_AUTH_TOKEN: 2domMyUkChGDUi8XXsckGd8N4Ay_3rA6NmKnNNJGWxX7qqcN1
 
-    - name: Enable Remote Desktop
-      run: |
-        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
-        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
-        Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "Lite@Base!0549749657987465" -Force)
+      - name: Set Windows Dark Theme
+        run: |
+          $regPaths = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          )
+          foreach ($path in $regPaths) {
+            if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+            Set-ItemProperty -Path $path -Name "AppsUseLightTheme" -Value 0 -Type DWord -Force
+            Set-ItemProperty -Path $path -Name "SystemUsesLightTheme" -Value 0 -Type DWord -Force
+          }
 
-    - name: Set Windows Dark Theme
-      run: |
-        # ۱. فعال‌سازی تم تاریک در رجیستری کاربر فعلی و سیستم
-        $regPaths = @(
-          "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-          "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-        )
-        foreach ($path in $regPaths) {
-          if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
-          Set-ItemProperty -Path $path -Name "AppsUseLightTheme" -Value 0 -Type DWord -Force
-          Set-ItemProperty -Path $path -Name "SystemUsesLightTheme" -Value 0 -Type DWord -Force
-        }
+          $darkCmd = 'reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f & reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v SystemUsesLightTheme /t REG_DWORD /d 0 /f'
+          $activeSetup = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Active Setup\Installed Components\{B8D69A64-D72D-4E9D-A3D8-1B903E578841}"
+          New-Item -Path $activeSetup -Force | Out-Null
+          Set-ItemProperty -Path $activeSetup -Name "StubPath" -Value "cmd.exe /c $darkCmd" -Force
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "EnableDarkMode" -Value "cmd.exe /c $darkCmd" -Force
 
-        # ۲. فعال‌سازی خودکار تم تاریک برای کاربر جدید به محض اولین لاگین (Active Setup & Run)
-        $darkCmd = 'reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f & reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v SystemUsesLightTheme /t REG_DWORD /d 0 /f'
-        
-        $activeSetup = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Active Setup\Installed Components\{B8D69A64-D72D-4E9D-A3D8-1B903E578841}"
-        New-Item -Path $activeSetup -Force | Out-Null
-        Set-ItemProperty -Path $activeSetup -Name "StubPath" -Value "cmd.exe /c $darkCmd" -Force
-        Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "EnableDarkMode" -Value "cmd.exe /c $darkCmd" -Force
+      - name: Install FFmpeg and RustDesk
+        run: |
+          winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --silent
+          winget install -e --id RustDesk.RustDesk --accept-source-agreements --accept-package-agreements --silent
 
-    - name: Install FFmpeg
-      run: |
-        winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --silent
+      - name: Configure RustDesk and Direct IP
+        run: |
+          $rustdesk = "C:\Program Files\RustDesk\rustdesk.exe"
+          $password = "Lite@Base!123"
 
-    - name: Create single LiteBase user
-      id: create_user
-      run: |
-        $rand = Get-Random -Minimum 10000 -Maximum 99999
-        $username = "litebase$rand"
-        $password = "Lite@Base!123"
+          # باز کردن پورت اتصال مستقیم در فایروال
+          New-NetFirewallRule -DisplayName "RustDesk Direct" -Direction Inbound -Protocol TCP -LocalPort 21118 -Action Allow | Out-Null
 
-        New-LocalUser -Name $username -Password (ConvertTo-SecureString -AsPlainText $password -Force) `
-          -FullName "LiteBase User" -Description "Auto User"
+          # نصب و اجرای سرویس RustDesk
+          if (-not (Get-Service -Name "RustDesk" -ErrorAction SilentlyContinue)) {
+            & $rustdesk --install-service | Out-Null
+            Start-Sleep -Seconds 3
+          }
+          Start-Service -Name "RustDesk" -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 5
 
-        Add-LocalGroupMember -Group "Administrators" -Member $username
+          # تنظیم رمز ثابت
+          & $rustdesk --password $password | Out-Null
+          Start-Sleep -Seconds 2
 
-        echo "USERNAME=$username" >> $env:GITHUB_ENV
-        echo "PASSWORD=$password" >> $env:GITHUB_ENV
+          # دریافت ID
+          $id = ""
+          for ($i = 0; $i -lt 10; $i++) {
+            $id = (& $rustdesk --get-id | Out-String).Trim()
+            if ($id -match '^\d+$') { break }
+            Start-Sleep -Seconds 2
+          }
 
-    - name: Download, Extract Source and Setup File Structure
-      run: |
-        $ProgressPreference = 'SilentlyContinue'
-        $workDir = "$env:USERPROFILE\Downloads"
-        if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }
+          # فعال‌سازی اتصال مستقیم (Direct IP) در همه مسیرهای احتمالی کانفیگ
+          $configPaths = @(
+            "C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\config\RustDesk2.toml",
+            "C:\Windows\System32\config\systemprofile\AppData\Roaming\RustDesk\config\RustDesk2.toml",
+            "$env:APPDATA\RustDesk\config\RustDesk2.toml"
+          )
 
-        # ۱. دانلود فایل سورس و اکسترکت آن و حذف zip
-        $zipUrl = "https://litebase.ir/ne/My_TurboFlow_Source.zip"
-        $zipFile = Join-Path $workDir "My_TurboFlow_Source.zip"
+          foreach ($cfgPath in $configPaths) {
+            if (Test-Path $cfgPath) {
+              $content = Get-Content $cfgPath -Raw
+              if ($content -match "direct-server\s*=") {
+                $content = $content -replace "direct-server\s*=\s*'[^']*'", "direct-server = 'Y'"
+              } elseif ($content -match "\[options\]") {
+                $content = $content -replace "\[options\]", "[options]`ndirect-server = 'Y'"
+              } else {
+                $content += "`n[options]`ndirect-server = 'Y'`n"
+              }
+              Set-Content -Path $cfgPath -Value $content -Force
+            }
+          }
 
-        Write-Host "Downloading My_TurboFlow_Source.zip..."
-        Invoke-WebRequest -Uri $zipUrl -OutFile $zipFile
+          Restart-Service -Name "RustDesk" -Force
+          Start-Sleep -Seconds 3
 
-        Write-Host "Extracting zip file..."
-        Expand-Archive -Path $zipFile -DestinationPath $workDir -Force
-        Remove-Item -Path $zipFile -Force
+          echo "RUSTDESK_ID=$id" >> $env:GITHUB_ENV
+          echo "RUSTDESK_PASS=$password" >> $env:GITHUB_ENV
 
-        # ۲. ساخت پوشه‌ها
-        $folders = @(
+      - name: Download, Extract Source and Setup File Structure
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $workDir = "$env:USERPROFILE\Downloads"
+          if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }
+
+          $zipUrl = "https://litebase.ir/ne/My_TurboFlow_Source.zip"
+          $zipFile = Join-Path $workDir "My_TurboFlow_Source.zip"
+
+          Write-Host "Downloading My_TurboFlow_Source.zip..."
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipFile
+
+          Write-Host "Extracting zip file..."
+          Expand-Archive -Path $zipFile -DestinationPath $workDir -Force
+          Remove-Item -Path $zipFile -Force
+
+          $folders = @(
             "fonts",
             "images",
             "audio\voice",
             "audio\music",
             "audio\sfx"
-        )
-        foreach ($folder in $folders) {
+          )
+          foreach ($folder in $folders) {
             $dirPath = Join-Path $workDir $folder
             if (-not (Test-Path $dirPath)) {
-                New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
+              New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
             }
-        }
+          }
 
-        # ۳. ساخت فایل‌های خالی در صورت عدم وجود
-        $files = @("app.py", "audio_output.py", "sfx.py", "subs.srt")
-        foreach ($file in $files) {
+          $files = @("app.py", "audio_output.py", "sfx.py", "subs.srt")
+          foreach ($file in $files) {
             $filePath = Join-Path $workDir $file
             if (-not (Test-Path $filePath)) {
-                New-Item -ItemType File -Path $filePath -Force | Out-Null
+              New-Item -ItemType File -Path $filePath -Force | Out-Null
             }
-        }
+          }
 
-        # ۴. کپی کردن فونت‌ها از پوشه Fonts ویندوز
-        $fontFiles = @("comic.ttf", "comicbd.ttf")
-        foreach ($font in $fontFiles) {
+          $fontFiles = @("comic.ttf", "comicbd.ttf")
+          foreach ($font in $fontFiles) {
             $src = "C:\Windows\Fonts\$font"
             $dest = Join-Path $workDir "fonts\$font"
             if (Test-Path $src) {
-                Copy-Item -Path $src -Destination $dest -Force
+              Copy-Item -Path $src -Destination $dest -Force
             }
-        }
+          }
 
-        # باز کردن دسترسی فولدر برای تمامی کاربران (جهت جلوگیری از خطای دسترسی کاربر جدید)
-        icacls "$workDir" /grant "Users:(OI)(CI)F" /T /Q
+          icacls "$workDir" /grant "Users:(OI)(CI)F" /T /Q
 
-        # ۵. کپی به پروفایل پیش‌فرض
-        $defaultDownloads = "C:\Users\Default\Downloads"
-        if (-not (Test-Path $defaultDownloads)) { New-Item -ItemType Directory -Path $defaultDownloads -Force | Out-Null }
-        Copy-Item -Path "$workDir\*" -Destination $defaultDownloads -Recurse -Force -ErrorAction SilentlyContinue
+          $publicDesktop = "C:\Users\Public\Desktop"
+          $wshShell = New-Object -ComObject WScript.Shell
+          $shortcut = $wshShell.CreateShortcut("$publicDesktop\Downloads.lnk")
+          $shortcut.TargetPath = $workDir
+          $shortcut.Save()
 
-        # ساخت شورتکات روی Desktop عمومی برای دسترسی فوری
-        $publicDesktop = "C:\Users\Public\Desktop"
-        $wshShell = New-Object -ComObject WScript.Shell
-        $shortcut = $wshShell.CreateShortcut("$publicDesktop\Downloads.lnk")
-        $shortcut.TargetPath = $workDir
-        $shortcut.Save()
+      - name: Start ngrok tunnel for RustDesk
+        run: |
+          Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 21118" -WindowStyle Hidden
+          Start-Sleep -Seconds 5
 
-    - name: Start ngrok tunnel
-      run: |
-        Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
-        Start-Sleep -Seconds 5
+      - name: Show RustDesk information (OUTPUT)
+        run: |
+          $ngrokUrl = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels |
+            Where-Object { $_.proto -eq "tcp" } |
+            Select-Object -ExpandProperty public_url
 
-    - name: Show RDP information (OUTPUT)
-      run: |
-        $rdpAddress = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels |
-          Where-Object { $_.proto -eq "tcp" } |
-          Select-Object -ExpandProperty public_url
+          $directAddress = $ngrokUrl -replace '^tcp://', ''
 
-        Write-Host "================ RDP INFO ================"
-        Write-Host "SYSTEM   : Windows"
-        Write-Host "RDP      : $rdpAddress"
-        Write-Host "USERNAME : $Env:USERNAME"
-        Write-Host "PASSWORD : $Env:PASSWORD"
-        Write-Host "=========================================="
+          Write-Host "================ RUSTDESK INFO ================"
+          Write-Host "DIRECT (NGROK) : $directAddress"
+          Write-Host "RUSTDESK ID    : $Env:RUSTDESK_ID"
+          Write-Host "PASSWORD       : $Env:RUSTDESK_PASS"
+          Write-Host "==============================================="
 
-    - name: Keep session alive
-      run: |
-        Start-Sleep -Seconds 19800
-        Stop-Computer -Force
+      - name: Keep session alive
+        run: |
+          Start-Sleep -Seconds 19800
+          Stop-Computer -Force
