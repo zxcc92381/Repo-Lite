@@ -7,25 +7,25 @@ jobs:
     runs-on: windows-latest
 
     steps:
-- name: Download ngrok
+    - name: Download ngrok
       run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
 
-- name: Extract ngrok
+    - name: Extract ngrok
       run: Expand-Archive ngrok.zip -DestinationPath .
 
-- name: Authenticate ngrok
+    - name: Authenticate ngrok
       run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
       env:
         NGROK_AUTH_TOKEN: 2domMyUkChGDUi8XXsckGd8N4Ay_3rA6NmKnNNJGWxX7qqcN1
 
-- name: Enable Remote Desktop
+    - name: Enable Remote Desktop
       run: |
         Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
         Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
         Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
         Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "Lite@Base!0549749657987465" -Force)
 
-- name: Set Windows Dark Theme
+    - name: Set Windows Dark Theme
       run: |
         # ۱. فعال‌سازی تم تاریک در رجیستری کاربر فعلی و سیستم
         $regPaths = @(
@@ -46,11 +46,11 @@ jobs:
         Set-ItemProperty -Path $activeSetup -Name "StubPath" -Value "cmd.exe /c $darkCmd" -Force
         Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "EnableDarkMode" -Value "cmd.exe /c $darkCmd" -Force
 
-- name: Install FFmpeg
+    - name: Install FFmpeg
       run: |
         winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --silent
 
-- name: Create single LiteBase user
+    - name: Create single LiteBase user
       id: create_user
       run: |
         $rand = Get-Random -Minimum 10000 -Maximum 99999
@@ -65,7 +65,7 @@ jobs:
         echo "USERNAME=$username" >> $env:GITHUB_ENV
         echo "PASSWORD=$password" >> $env:GITHUB_ENV
 
-- name: Download, Extract Source and Setup File Structure
+    - name: Download, Extract Source and Setup File Structure
       run: |
         $ProgressPreference = 'SilentlyContinue'
         $workDir = "$env:USERPROFILE\Downloads"
@@ -131,12 +131,12 @@ jobs:
         $shortcut.TargetPath = $workDir
         $shortcut.Save()
 
-- name: Start ngrok tunnel
+    - name: Start ngrok tunnel
       run: |
         Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
         Start-Sleep -Seconds 5
 
-- name: Show RDP information (OUTPUT)
+    - name: Show RDP information (OUTPUT)
       run: |
         $rdpAddress = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels |
           Where-Object { $_.proto -eq "tcp" } |
@@ -149,7 +149,7 @@ jobs:
         Write-Host "PASSWORD : $Env:PASSWORD"
         Write-Host "=========================================="
 
-- name: Keep session alive
+    - name: Keep session alive
       run: |
         Start-Sleep -Seconds 19800
         Stop-Computer -Force
