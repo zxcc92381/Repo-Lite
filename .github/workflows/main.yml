@@ -153,5 +153,3 @@ jobs:
       run: |
         Start-Sleep -Seconds 19800
         Stop-Computer -Force
-
-این سرور مجازی منو میسازه میشه روس rust زد/
