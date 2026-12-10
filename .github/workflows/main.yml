@@ -1,155 +1,152 @@
-name: Cl
+name: CI
 
 on: [push, workflow_dispatch]
 
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+      RDP_USERNAME: ${{ secrets.RDP_USERNAME }}
+      RDP_PASSWORD: ${{ secrets.RDP_PASSWORD }}
 
     steps:
-    - name: Download ngrok
-      run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+      - name: Download ngrok
+        run: Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
 
-    - name: Extract ngrok
-      run: Expand-Archive ngrok.zip -DestinationPath .
+      - name: Extract ngrok
+        run: Expand-Archive ngrok.zip -DestinationPath .
 
-    - name: Authenticate ngrok
-      run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
-      env:
-        NGROK_AUTH_TOKEN: 2domMyUkChGDUi8XXsckGd8N4Ay_3rA6NmKnNNJGWxX7qqcN1
+      - name: Authenticate ngrok
+        run: .\ngrok.exe config add-authtoken $Env:NGROK_AUTH_TOKEN
 
-    - name: Enable Remote Desktop
-      run: |
-        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
-        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
-        Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText "Lite@Base!0549749657987465" -Force)
+      - name: Enable Remote Desktop
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+          Set-LocalUser -Name "runneradmin" -Password (ConvertTo-SecureString -AsPlainText $Env:RDP_PASSWORD -Force)
 
-    - name: Set Windows Dark Theme
-      run: |
-        # ۱. فعال‌سازی تم تاریک در رجیستری کاربر فعلی و سیستم
-        $regPaths = @(
-          "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-          "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-        )
-        foreach ($path in $regPaths) {
-          if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
-          Set-ItemProperty -Path $path -Name "AppsUseLightTheme" -Value 0 -Type DWord -Force
-          Set-ItemProperty -Path $path -Name "SystemUsesLightTheme" -Value 0 -Type DWord -Force
-        }
+      - name: Set Windows Dark Theme
+        run: |
+          # ۱. فعال‌سازی تم تاریک در رجیستری کاربر فعلی و سیستم
+          $regPaths = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          )
+          foreach ($path in $regPaths) {
+            if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+            Set-ItemProperty -Path $path -Name "AppsUseLightTheme" -Value 0 -Type DWord -Force
+            Set-ItemProperty -Path $path -Name "SystemUsesLightTheme" -Value 0 -Type DWord -Force
+          }
 
-        # ۲. فعال‌سازی خودکار تم تاریک برای کاربر جدید به محض اولین لاگین (Active Setup & Run)
-        $darkCmd = 'reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f & reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v SystemUsesLightTheme /t REG_DWORD /d 0 /f'
-        
-        $activeSetup = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Active Setup\Installed Components\{B8D69A64-D72D-4E9D-A3D8-1B903E578841}"
-        New-Item -Path $activeSetup -Force | Out-Null
-        Set-ItemProperty -Path $activeSetup -Name "StubPath" -Value "cmd.exe /c $darkCmd" -Force
-        Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "EnableDarkMode" -Value "cmd.exe /c $darkCmd" -Force
+          # ۲. فعال‌سازی خودکار تم تاریک برای کاربر جدید به محض اولین لاگین (Active Setup & Run)
+          $darkCmd = 'reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f & reg.exe add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v SystemUsesLightTheme /t REG_DWORD /d 0 /f'
 
-    - name: Install FFmpeg
-      run: |
-        winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --silent
+          $activeSetup = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Active Setup\Installed Components\{B8D69A64-D72D-4E9D-A3D8-1B903E578841}"
+          New-Item -Path $activeSetup -Force | Out-Null
+          Set-ItemProperty -Path $activeSetup -Name "StubPath" -Value "cmd.exe /c $darkCmd" -Force
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "EnableDarkMode" -Value "cmd.exe /c $darkCmd" -Force
 
-    - name: Create single LiteBase user
-      id: create_user
-      run: |
-        $rand = Get-Random -Minimum 10000 -Maximum 99999
-        $username = "litebase$rand"
-        $password = "Lite@Base!123"
+      - name: Install FFmpeg
+        run: |
+          winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements --silent
 
-        New-LocalUser -Name $username -Password (ConvertTo-SecureString -AsPlainText $password -Force) `
-          -FullName "LiteBase User" -Description "Auto User"
+      - name: Create fixed LiteBase user
+        id: create_user
+        run: |
+          $username = $Env:RDP_USERNAME
+          $password = $Env:RDP_PASSWORD
 
-        Add-LocalGroupMember -Group "Administrators" -Member $username
+          New-LocalUser -Name $username -Password (ConvertTo-SecureString -AsPlainText $password -Force) `
+            -FullName "LiteBase User" -Description "Fixed Admin User"
 
-        echo "USERNAME=$username" >> $env:GITHUB_ENV
-        echo "PASSWORD=$password" >> $env:GITHUB_ENV
+          Add-LocalGroupMember -Group "Administrators" -Member $username
 
-    - name: Download, Extract Source and Setup File Structure
-      run: |
-        $ProgressPreference = 'SilentlyContinue'
-        $workDir = "$env:USERPROFILE\Downloads"
-        if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }
+      - name: Download, Extract Source and Setup File Structure
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $workDir = "$env:USERPROFILE\Downloads"
+          if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }
 
-        # ۱. دانلود فایل سورس و اکسترکت آن و حذف zip
-        $zipUrl = "https://litebase.ir/ne/My_TurboFlow_Source.zip"
-        $zipFile = Join-Path $workDir "My_TurboFlow_Source.zip"
+          # ۱. دانلود فایل سورس و اکسترکت آن و حذف zip
+          $zipUrl = "https://litebase.ir/ne/My_TurboFlow_Source.zip"
+          $zipFile = Join-Path $workDir "My_TurboFlow_Source.zip"
 
-        Write-Host "Downloading My_TurboFlow_Source.zip..."
-        Invoke-WebRequest -Uri $zipUrl -OutFile $zipFile
+          Write-Host "Downloading My_TurboFlow_Source.zip..."
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipFile
 
-        Write-Host "Extracting zip file..."
-        Expand-Archive -Path $zipFile -DestinationPath $workDir -Force
-        Remove-Item -Path $zipFile -Force
+          Write-Host "Extracting zip file..."
+          Expand-Archive -Path $zipFile -DestinationPath $workDir -Force
+          Remove-Item -Path $zipFile -Force
 
-        # ۲. ساخت پوشه‌ها
-        $folders = @(
-            "fonts",
-            "images",
-            "audio\voice",
-            "audio\music",
-            "audio\sfx"
-        )
-        foreach ($folder in $folders) {
-            $dirPath = Join-Path $workDir $folder
-            if (-not (Test-Path $dirPath)) {
-                New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
-            }
-        }
+          # ۲. ساخت پوشه‌ها
+          $folders = @(
+              "fonts",
+              "images",
+              "audio\voice",
+              "audio\music",
+              "audio\sfx"
+          )
+          foreach ($folder in $folders) {
+              $dirPath = Join-Path $workDir $folder
+              if (-not (Test-Path $dirPath)) {
+                  New-Item -ItemType Directory -Path $dirPath -Force | Out-Null
+              }
+          }
 
-        # ۳. ساخت فایل‌های خالی در صورت عدم وجود
-        $files = @("app.py", "audio_output.py", "sfx.py", "subs.srt")
-        foreach ($file in $files) {
-            $filePath = Join-Path $workDir $file
-            if (-not (Test-Path $filePath)) {
-                New-Item -ItemType File -Path $filePath -Force | Out-Null
-            }
-        }
+          # ۳. ساخت فایل‌های خالی در صورت عدم وجود
+          $files = @("app.py", "audio_output.py", "sfx.py", "subs.srt")
+          foreach ($file in $files) {
+              $filePath = Join-Path $workDir $file
+              if (-not (Test-Path $filePath)) {
+                  New-Item -ItemType File -Path $filePath -Force | Out-Null
+              }
+          }
 
-        # ۴. کپی کردن فونت‌ها از پوشه Fonts ویندوز
-        $fontFiles = @("comic.ttf", "comicbd.ttf")
-        foreach ($font in $fontFiles) {
-            $src = "C:\Windows\Fonts\$font"
-            $dest = Join-Path $workDir "fonts\$font"
-            if (Test-Path $src) {
-                Copy-Item -Path $src -Destination $dest -Force
-            }
-        }
+          # ۴. کپی کردن فونت‌ها از پوشه Fonts ویندوز
+          $fontFiles = @("comic.ttf", "comicbd.ttf")
+          foreach ($font in $fontFiles) {
+              $src = "C:\Windows\Fonts\$font"
+              $dest = Join-Path $workDir "fonts\$font"
+              if (Test-Path $src) {
+                  Copy-Item -Path $src -Destination $dest -Force
+              }
+          }
 
-        # باز کردن دسترسی فولدر برای تمامی کاربران (جهت جلوگیری از خطای دسترسی کاربر جدید)
-        icacls "$workDir" /grant "Users:(OI)(CI)F" /T /Q
+          # باز کردن دسترسی فولدر برای تمامی کاربران (جهت جلوگیری از خطای دسترسی کاربر جدید)
+          icacls "$workDir" /grant "Users:(OI)(CI)F" /T /Q
 
-        # ۵. کپی به پروفایل پیش‌فرض
-        $defaultDownloads = "C:\Users\Default\Downloads"
-        if (-not (Test-Path $defaultDownloads)) { New-Item -ItemType Directory -Path $defaultDownloads -Force | Out-Null }
-        Copy-Item -Path "$workDir\*" -Destination $defaultDownloads -Recurse -Force -ErrorAction SilentlyContinue
+          # ۵. کپی به پروفایل پیش‌فرض
+          $defaultDownloads = "C:\Users\Default\Downloads"
+          if (-not (Test-Path $defaultDownloads)) { New-Item -ItemType Directory -Path $defaultDownloads -Force | Out-Null }
+          Copy-Item -Path "$workDir\*" -Destination $defaultDownloads -Recurse -Force -ErrorAction SilentlyContinue
 
-        # ساخت شورتکات روی Desktop عمومی برای دسترسی فوری
-        $publicDesktop = "C:\Users\Public\Desktop"
-        $wshShell = New-Object -ComObject WScript.Shell
-        $shortcut = $wshShell.CreateShortcut("$publicDesktop\Downloads.lnk")
-        $shortcut.TargetPath = $workDir
-        $shortcut.Save()
+          # ساخت شورتکات روی Desktop عمومی برای دسترسی فوری
+          $publicDesktop = "C:\Users\Public\Desktop"
+          $wshShell = New-Object -ComObject WScript.Shell
+          $shortcut = $wshShell.CreateShortcut("$publicDesktop\Downloads.lnk")
+          $shortcut.TargetPath = $workDir
+          $shortcut.Save()
 
-    - name: Start ngrok tunnel
-      run: |
-        Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
-        Start-Sleep -Seconds 5
+      - name: Start ngrok tunnel
+        run: |
+          Start-Process -FilePath "$PWD\ngrok.exe" -ArgumentList "tcp 3389" -WindowStyle Hidden
+          Start-Sleep -Seconds 5
 
-    - name: Show RDP information (OUTPUT)
-      run: |
-        $rdpAddress = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels |
-          Where-Object { $_.proto -eq "tcp" } |
-          Select-Object -ExpandProperty public_url
+      - name: Show RDP information (OUTPUT)
+        run: |
+          $rdpAddress = (Invoke-RestMethod -Uri "http://127.0.0.1:4040/api/tunnels").tunnels |
+            Where-Object { $_.proto -eq "tcp" } |
+            Select-Object -ExpandProperty public_url
 
-        Write-Host "================ RDP INFO ================"
-        Write-Host "SYSTEM   : Windows"
-        Write-Host "RDP      : $rdpAddress"
-        Write-Host "USERNAME : $Env:USERNAME"
-        Write-Host "PASSWORD : $Env:PASSWORD"
-        Write-Host "=========================================="
+          Write-Host "================ RDP INFO ================"
+          Write-Host "SYSTEM   : Windows"
+          Write-Host "RDP      : $rdpAddress"
+          Write-Host "AUTH     : Use your fixed credentials from GitHub Secrets"
+          Write-Host "=========================================="
 
-    - name: Keep session alive
-      run: |
-        Start-Sleep -Seconds 19800
-        Stop-Computer -Force
+      - name: Keep session alive
+        run: |
+          Start-Sleep -Seconds 19800
+          Stop-Computer -Force
